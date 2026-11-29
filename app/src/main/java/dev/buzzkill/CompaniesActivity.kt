@@ -143,9 +143,9 @@ class CompaniesActivity : Activity() {
         val input = EditText(this).apply { hint = "Note, e.g. 2 units on bench B"; setText(existing?.note.orEmpty()) }
         val sig = c.source == Company.Source.BLUETOOTH_SIG
         val alert = CheckBox(this).apply {
-            text = if (sig) "Alert when a device from this maker is nearby" else "Alerts need a Bluetooth SIG ID (OUI can't be filtered in the background)"
-            isEnabled = sig
-            isChecked = sig && existing?.alert == true
+            text = if (sig) "Alert when a device from this maker is nearby"
+                else "Alert when nearby (active scan only: OUI can't be filtered in the background)"
+            isChecked = existing?.alert == true
         }
         AlertDialog.Builder(this)
             .setTitle(if (existing == null) "Add to my list" else "Edit entry")
@@ -158,8 +158,9 @@ class CompaniesActivity : Activity() {
             .setPositiveButton("Save") { _, _ ->
                 val others = store.inventory.filterNot { it.company.source == c.source && it.company.id == c.id }
                 store.inventory = others + InventoryEntry(c, input.text.toString().trim(), alert.isChecked)
+                ActiveScanService.reloadIfRunning(this)
                 if (store.monitoring) Ble.restartIfMonitoring(this, store)
-                else if (alert.isChecked) toast("Start background monitoring on the main screen to get alerts")
+                else if (alert.isChecked && !ActiveScanService.running) toast("Start monitoring or the active scan on the main screen to get alerts")
                 render()
             }
             .setNegativeButton("Cancel", null)
@@ -172,6 +173,7 @@ class CompaniesActivity : Activity() {
             .setPositiveButton("Remove") { _, _ ->
                 store.inventory = store.inventory.filterNot { it.company.source == c.source && it.company.id == c.id }
                 Ble.restartIfMonitoring(this, store)
+                ActiveScanService.reloadIfRunning(this)
                 render()
             }
             .setNegativeButton("Cancel", null).show()

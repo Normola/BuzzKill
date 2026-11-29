@@ -40,14 +40,14 @@ class CoreTest {
 }
 
 class MakerTrackerTest {
-    private val apple = Watch(0x004C, "Apple, Inc.")
+    private val apple = Watch("Apple, Inc.", companyId = 0x004C)
 
     @Test fun alertsOncePerMakerAcrossRotatingAddresses() {
         val t = MakerTracker(listOf(apple), cooldownMs = 60_000, rssiMin = -80)
         val a = Advert("4A:00:00:00:00:01", null, -60, manufacturerIds = listOf(0x004C))
         val b = a.copy(address = "4A:00:00:00:00:02")
         assertEquals(
-            listOf<Event>(Event.MakerNearby("Apple, Inc.", 0x004C, a.address, -60)),
+            listOf<Event>(Event.MakerNearby("Apple, Inc.", "0x004C", a.address, -60)),
             t.onFound(listOf(a, b), 0),
         )
         assertEquals(emptyList(), t.onFound(listOf(b), 30_000))
@@ -68,9 +68,39 @@ class MakerTrackerTest {
         assertEquals(emptyList(), t.onFound(listOf(a.copy(address = "4A:00:00:00:00:03")), 100_500))
     }
 
+    @Test fun ouiWatchMatchesPublicAddressesOnly() {
+        val w = Watch("Acme", oui = "00:1A:7D")
+        val t = MakerTracker(listOf(w), cooldownMs = 60_000)
+        assertEquals(emptyList(), t.onFound(listOf(Advert("02:1A:7D:00:00:01", null, -50)), 0)) // random
+        assertEquals(listOf<Event>(Event.MakerNearby("Acme", "OUI 00:1A:7D", "00:1a:7d:00:00:01", -50)),
+            t.onFound(listOf(Advert("00:1a:7d:00:00:01", null, -50)), 0))
+    }
+
     @Test fun pruneDropsUnwatched() {
         val t = MakerTracker(listOf(apple), 60_000, lastSeen = mutableMapOf("0x004C" to 1L, "0x0006" to 2L))
         t.prune()
         assertEquals(setOf("0x004C"), t.lastSeen.keys)
+    }
+}
+
+class FilterPlanTest {
+    private val ws = (1..10).map { Watch("m$it", companyId = it) }
+
+    @Test fun groupsFitBesideDeviceFilters() {
+        assertEquals(listOf(4, 4, 2), FilterPlan.groups(ws, budget = 7, deviceFilters = 3).map { it.size })
+        assertEquals(listOf(10), FilterPlan.groups(ws, budget = 16, deviceFilters = 3).map { it.size })
+        assertEquals(10, FilterPlan.groups(ws, budget = 2, deviceFilters = 5).size) // at least one per group
+        assertEquals(listOf(emptyList<Watch>()), FilterPlan.groups(emptyList(), 16, 0))
+    }
+
+    @Test fun cooldownCoversOffRotationTime() {
+        assertEquals(600L, FilterPlan.cooldown(600, groups = 1, rotateMs = 100))
+        assertEquals(800L, FilterPlan.cooldown(600, groups = 3, rotateMs = 100))
+    }
+
+    @Test fun shrinkHalvesButKeepsRoomForOneWatch() {
+        assertEquals(8, FilterPlan.shrink(16, deviceFilters = 2))
+        assertEquals(4, FilterPlan.shrink(5, deviceFilters = 3))
+        assertEquals(null, FilterPlan.shrink(4, deviceFilters = 3))
     }
 }

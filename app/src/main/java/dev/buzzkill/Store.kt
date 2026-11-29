@@ -79,8 +79,16 @@ class Store(context: Context) {
 
     /** Manufacturers that raise an alert when one of their devices comes into range. */
     val watches: List<Watch>
-        get() = inventory.filter { it.alert && it.company.source == Company.Source.BLUETOOTH_SIG }
-            .mapNotNull { e -> e.company.id.removePrefix("0x").toIntOrNull(16)?.let { Watch(it, e.company.name) } }
+        get() = inventory.filter { it.alert }.mapNotNull { e ->
+            when (e.company.source) {
+                Company.Source.BLUETOOTH_SIG ->
+                    e.company.id.removePrefix("0x").toIntOrNull(16)?.let { Watch(e.company.name, companyId = it) }
+                Company.Source.IEEE_OUI -> Watch(e.company.name, oui = e.company.id)
+            }
+        }
+
+    /** Watches the background scan can filter on in hardware (company IDs only). */
+    val backgroundWatches: List<Watch> get() = watches.filter { it.background }
 
     /** Per-manufacturer last sighting, for [dev.buzzkill.core.MakerTracker]. */
     var makerSeen: MutableMap<String, Long>
@@ -90,8 +98,39 @@ class Store(context: Context) {
         }
         set(v) = prefs.edit().putString("makerSeen", JSONObject(v as Map<*, *>).toString()).apply()
 
+    /**
+     * Saves sightings, keeping the newer time per key: the background receiver
+     * and the active scan both write here, and neither should undo the other.
+     * Returns the merged map.
+     */
+    fun mergeMakerSeen(update: Map<String, Long>): MutableMap<String, Long> {
+        val merged = makerSeen
+        update.forEach { (k, v) -> if (v > (merged[k] ?: 0L)) merged[k] = v }
+        makerSeen = merged
+        return merged
+    }
+
+    /** Hardware filters to use at most. Halved automatically when the chip runs out. */
+    var filterBudget: Int
+        get() = prefs.getInt("filterBudget", 16)
+        set(v) = prefs.edit().putInt("filterBudget", v).apply()
+
+    /** Which watch group the background scan is on, and how many groups there are. */
+    var rotationIndex: Int
+        get() = prefs.getInt("rotationIndex", 0)
+        set(v) = prefs.edit().putInt("rotationIndex", v).apply()
+    var rotationGroups: Int
+        get() = prefs.getInt("rotationGroups", 1)
+        set(v) = prefs.edit().putInt("rotationGroups", v).apply()
+
+    /** Last background scan error, shown on the main screen. 0 = none. */
+    var lastScanError: Int
+        get() = prefs.getInt("lastScanError", 0)
+        set(v) = prefs.edit().putInt("lastScanError", v).putLong("lastScanErrorAt", System.currentTimeMillis()).apply()
+    val lastScanErrorAt: Long get() = prefs.getLong("lastScanErrorAt", 0)
+
     private fun JSONArray.strings() = (0 until length()).map(::getString)
 }
 
-/** [alert] applies to Bluetooth SIG entries only; see [Store.watches]. */
+/** [alert]: watch this maker; IEEE OUI entries alert from the active scan only. See [Store.watches]. */
 data class InventoryEntry(val company: Company, val note: String = "", val alert: Boolean = false)

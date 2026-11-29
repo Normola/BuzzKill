@@ -9,8 +9,8 @@ package dev.buzzkill.core
  * - IEEE OUI (MA-L): the first three bytes of a public MAC address. Most BLE
  *   devices use random addresses, so this often says nothing.
  *
- * Only Bluetooth SIG IDs can be watched: Android's hardware scan filters can
- * match manufacturer data but not an address prefix.
+ * Only Bluetooth SIG IDs can be watched in the background: Android's hardware
+ * scan filters can match manufacturer data but not an address prefix.
  */
 data class Company(val source: Source, val id: String, val name: String) {
     enum class Source { BLUETOOTH_SIG, IEEE_OUI }
@@ -75,9 +75,7 @@ class CompanyDirectory(companies: List<Company>) {
 
     /** OUI lookup, skipped for locally administered (random/private) addresses. */
     fun byAddress(address: String): Company? {
-        val first = address.take(2).toIntOrNull(16) ?: return null
-        if (first and 0x02 != 0) return null
-        return oui[address.take(8).uppercase()]
+        return oui[Watch.publicOui(address)?.uppercase() ?: return null]
     }
 
     /** Best-effort maker for an advert: manufacturer data first, then OUI. */

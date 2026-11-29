@@ -18,6 +18,9 @@
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Active mode: an unfiltered scan in a foreground service. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <!-- Only for downloading the public Bluetooth SIG and IEEE company lists. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
@@ -36,6 +39,10 @@
         <activity android:name=".CompaniesActivity" android:label="Manufacturers" />
 
         <receiver android:name=".ScanResultReceiver" android:exported="false" />
+        <receiver android:name=".RotateReceiver" android:exported="false" />
+
+        <service android:name=".ActiveScanService" android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
 
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>

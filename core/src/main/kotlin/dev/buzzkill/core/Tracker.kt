@@ -4,8 +4,8 @@ sealed interface Event {
     val label: String
     data class Detected(override val label: String, val address: String, val rssi: Int) : Event
     data class Lost(override val label: String) : Event
-    /** A device from a watched manufacturer came into range. [label] is the company name. */
-    data class MakerNearby(override val label: String, val companyId: Int, val address: String, val rssi: Int) : Event
+    /** A device from a watched manufacturer came into range. [label] is the company name, [key] its [Watch.key]. */
+    data class MakerNearby(override val label: String, val key: String, val address: String, val rssi: Int) : Event
 }
 
 /**

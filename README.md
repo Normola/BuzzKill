@@ -26,10 +26,9 @@ enrolled devices show their maker when it can be resolved.
 
 ### Manufacturer alerts
 
-In the add/edit dialog of a Bluetooth SIG entry, tick **Alert when a device
-from this maker is nearby** (marked 🔔 in the list), then start background
-monitoring on the main screen. The background scan gets one hardware filter
-per watched company ID, matched against the advert's manufacturer data.
+In the add/edit dialog of an entry, tick **Alert when a device from this maker
+is nearby** (marked 🔔 in the list). Then start background monitoring, the
+active scan, or both on the main screen.
 
 - Alerts are per manufacturer, not per device: "Nearby: Apple, Inc. device"
   fires once, then stays quiet until no device from that maker has been seen
@@ -37,16 +36,51 @@ per watched company ID, matched against the advert's manufacturer data.
   so per-address alerts would repeat for the same device.
 - Only arrivals alert; there is no "out of range" alert for manufacturers.
 - The RSSI floor applies, so only nearby devices count.
-- IEEE OUI entries can't be watched: hardware scan filters can't match an
-  address prefix, and most BLE devices use random addresses anyway.
-- A device only counts if it puts manufacturer data in its advert. Many do
-  (Apple, Microsoft, Samsung, most trackers and wearables); some advertise
-  only service UUIDs and won't be caught.
-- Chips have a limited number of hardware filter slots (often 16–32 across
-  enrolled devices and watches). Past that, the scan may fail to start.
+- A device only counts if it puts manufacturer data in its advert (for SIG
+  entries) or uses a public address (for OUI entries). Many do; some
+  advertise only service UUIDs and won't be caught.
+
+### Background scan: filter slots and rotation
+
+The background scan gets one hardware filter per watched Bluetooth SIG
+company ID. The Bluetooth chip has a fixed number of filter slots, which
+Android doesn't expose, so BuzzKill keeps a budget (default 16, the
+**Filter slots** button cycles it):
+
+- Enrolled devices always get their filters. Watched makers are split into
+  groups that fit in the remaining slots.
+- With more than one group, an alarm moves the scan to the next group every
+  3 minutes. Each maker is then only watched part of the time: with 3 groups,
+  a maker is covered 1 minute in 3, and a short visit can be missed. The
+  per-maker cooldown is stretched by the off-rotation time so a maker that
+  stays nearby isn't re-alerted when its group comes back.
+- In Doze (phone idle, screen off for a while) Android delivers these alarms
+  at most every ~9 minutes or so, so rotation slows down.
+- If the chip reports it is out of slots (`SCAN_FAILED_OUT_OF_HARDWARE_RESOURCES`),
+  the budget is halved and the scan restarted. Some phones don't report this
+  and silently filter on the main CPU instead; alerts still work, but cost
+  more battery.
+- Any other scan failure posts a "scan problem" notification and shows on the
+  main screen, so a dead scan doesn't look like an empty room.
+- IEEE OUI watches can't be filtered in hardware and are skipped by the
+  background scan.
 - On chips without hardware lost-detection, results are batched every 15 s
   when manufacturers are watched (if the chip supports batching), so busy
   makers don't wake the app for every advert. Alerts can then lag up to 15 s.
+
+### Active scan
+
+**Active scan** runs an unfiltered scan in a foreground service (with an
+ongoing notification and a Stop button). It sees every advert and matches all
+watches in code, so there is no slot limit and IEEE OUI watches work.
+
+- It uses noticeably more battery than the background scan.
+- Android pauses unfiltered scans while the screen is off, and resumes them
+  when it comes back on. Leave background monitoring on to cover screen-off.
+- Enrolled devices are still handled by the background scan only. Both scans
+  share the same sightings, so a maker never alerts twice.
+- The scan restarts every 25 minutes, because Android downgrades scans that
+  run longer than 30.
 
 ## How background scanning stays cheap
 

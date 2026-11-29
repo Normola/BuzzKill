@@ -35,13 +35,15 @@ class MainActivity : Activity() {
     private lateinit var store: Store
     private lateinit var status: TextView
     private lateinit var toggle: Button
+    private lateinit var activeBtn: Button
+    private lateinit var budgetBtn: Button
     private lateinit var enrolledAdapter: ArrayAdapter<String>
     private lateinit var scanAdapter: ArrayAdapter<String>
     private val seen = linkedMapOf<String, Advert>()
     private val handler = Handler(Looper.getMainLooper())
     private var companies: CompanyDirectory? = null
-    /** Watched company IDs, read once per foreground scan. */
-    private var watched: Set<Int> = emptySet()
+    /** Watched manufacturers, read once per foreground scan. */
+    private var watchList: List<dev.buzzkill.core.Watch> = emptyList()
 
     /** Maker shown next to a device, from the downloaded registries if present. */
     private fun maker(a: Advert) = companies?.makerOf(a)?.name?.let { "  · $it" } ?: ""
@@ -53,6 +55,8 @@ class MainActivity : Activity() {
 
         status = TextView(this).apply { setPadding(0, 0, 0, 24) }
         toggle = Button(this).apply { setOnClickListener { toggleMonitoring() } }
+        activeBtn = Button(this).apply { setOnClickListener { toggleActive() } }
+        budgetBtn = Button(this).apply { setOnClickListener { cycleBudget() } }
         val scanBtn = Button(this).apply { text = "Scan 10 s to enrol"; setOnClickListener { foregroundScan() } }
         val companiesBtn = Button(this).apply {
             text = "Manufacturers"
@@ -73,7 +77,12 @@ class MainActivity : Activity() {
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 32, 32, 32)
-            addView(status); addView(toggle); addView(companiesBtn)
+            addView(status); addView(toggle)
+            addView(LinearLayout(this@MainActivity).apply {
+                addView(activeBtn, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(budgetBtn, LinearLayout.LayoutParams(0, -2, 1f))
+            })
+            addView(companiesBtn)
             addView(TextView(this@MainActivity).apply { text = "Enrolled (long-press to remove)" })
             addView(enrolledList, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(scanBtn)
@@ -95,21 +104,51 @@ class MainActivity : Activity() {
             "${d.label}  ${d.address}  ${d.name ?: ""}" + maker(Advert(d.address, d.name, 0, d.serviceUuids, d.manufacturerIds))
         })
         toggle.text = if (store.monitoring) "Stop background monitoring" else "Start background monitoring"
+        activeBtn.text = if (ActiveScanService.running) "Stop active scan" else "Active scan (more battery)"
+        budgetBtn.text = "Filter slots: ${store.filterBudget}"
         status.text = buildString {
-            append(if (store.monitoring) "Monitoring ${store.devices.size} device(s), ${store.watches.size} manufacturer(s)" else "Idle")
+            val plan = Ble.plan(store)
+            val bg = store.backgroundWatches.size
+            append(if (store.monitoring) "Background: ${store.devices.size} device(s), $bg manufacturer(s)" else "Background: idle")
             append("  ·  RSSI floor ${store.rssiMin} dBm")
+            append("\nFilters: ${plan.filterCount} of ${store.filterBudget} (${plan.deviceFilters} for devices)")
+            if (plan.groups.size > 1) {
+                append("\nMakers rotate in ${plan.groups.size} groups, ${Ble.ROTATE_MS / 60_000} min each (on group ${plan.index + 1})")
+            }
+            val ouiOnly = store.watches.size - bg
+            if (ouiOnly > 0) append("\n$ouiOnly OUI watch(es) need the active scan")
+            if (ActiveScanService.running) append("\nActive scan: all ${store.watches.size} watch(es), screen on only")
             if (!Ble.hardwareLost(this@MainActivity)) append("\nNo hardware lost-detection: out-of-range alerts are delayed")
+            if (store.lastScanError != 0) {
+                val at = java.text.DateFormat.getDateTimeInstance().format(store.lastScanErrorAt)
+                append("\nLast scan error ($at): ${Ble.describe(store.lastScanError)}")
+            }
         }
     }
 
     private fun toggleMonitoring() {
         if (store.monitoring) {
             Ble.stop(this); store.monitoring = false
-        } else if (Ble.start(this, store)) {
-            store.monitoring = true
         } else {
-            toast("Could not start: enrol a device or set a manufacturer alert, and check Bluetooth and permissions")
+            store.lastScanError = 0
+            val code = Ble.start(this, store)
+            if (code == 0) store.monitoring = true else toast("Could not start: ${Ble.describe(code)}")
         }
+        refresh()
+    }
+
+    private fun toggleActive() {
+        if (ActiveScanService.running) ActiveScanService.stop(this)
+        else if (store.watches.isEmpty()) return toast("Set a manufacturer alert first")
+        else ActiveScanService.start(this)
+        handler.postDelayed({ refresh() }, 300)
+    }
+
+    /** Manual override for the filter budget; it also shrinks itself on "out of slots" errors. */
+    private fun cycleBudget() {
+        val steps = listOf(4, 8, 12, 16, 24, 32)
+        store.filterBudget = steps.firstOrNull { it > store.filterBudget } ?: steps.first()
+        Ble.restartIfMonitoring(this, store)
         refresh()
     }
 
@@ -122,7 +161,7 @@ class MainActivity : Activity() {
                 seen.clear(); it.forEach { a -> seen[a.address] = a }
             }.map { a ->
                 val tag = (if (enrolled.match(a) != null) "  [enrolled]" else "") +
-                    (if (a.manufacturerIds.any { it in watched }) "  [watched maker]" else "")
+                    (if (watchList.any { it.matches(a) }) "  [watched maker]" else "")
                 "${a.address}  ${a.rssi} dBm  ${a.name ?: "(no name)"}${maker(a)}$tag"
             })
         }
@@ -133,7 +172,7 @@ class MainActivity : Activity() {
         val scanner = getSystemService(BluetoothManager::class.java).adapter?.bluetoothLeScanner
             ?: return toast("Bluetooth is off")
         seen.clear(); scanAdapter.clear()
-        watched = store.watches.map { it.companyId }.toSet()
+        watchList = store.watches
         scanner.startScan(null, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), callback)
         handler.postDelayed({ scanner.stopScan(callback) }, 10_000)
     }
