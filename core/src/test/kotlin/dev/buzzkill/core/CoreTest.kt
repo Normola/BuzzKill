@@ -68,12 +68,28 @@ class MakerTrackerTest {
         assertEquals(emptyList(), t.onFound(listOf(a.copy(address = "4A:00:00:00:00:03")), 100_500))
     }
 
-    @Test fun ouiWatchMatchesPublicAddressesOnly() {
-        val w = Watch("Acme", oui = "00:1A:7D")
-        val t = MakerTracker(listOf(w), cooldownMs = 60_000)
-        assertEquals(emptyList(), t.onFound(listOf(Advert("02:1A:7D:00:00:01", null, -50)), 0)) // random
-        assertEquals(listOf<Event>(Event.MakerNearby("Acme", "OUI 00:1A:7D", "00:1a:7d:00:00:01", -50)),
-            t.onFound(listOf(Advert("00:1a:7d:00:00:01", null, -50)), 0))
+    @Test fun namePrefixAndServiceUuidWatches() {
+        val byName = Watch.of(Watch.Kind.NAME_PREFIX, "Acme", "ACM-")!!
+        val byUuid = Watch.of(Watch.Kind.SERVICE_UUID, "", "FFF0")!!
+        assertEquals("$UUID", byUuid.serviceUuid)
+        assertEquals("FFF0", byUuid.name)
+        val t = MakerTracker(listOf(byName, byUuid), cooldownMs = 60_000)
+        val events = t.onFound(listOf(
+            Advert("a", "acm-1234", -50),
+            Advert("b", "XACM-", -50),
+            Advert("c", null, -50, listOf(UUID.uppercase())),
+        ), 0)
+        assertEquals(listOf("name acm-", "uuid $UUID"), events.map { (it as Event.MakerNearby).key })
+        assertFalse(byName.background)
+        assertTrue(byUuid.background)
+    }
+
+    @Test fun parsesUserInput() {
+        assertEquals(UUID, Watch.parseUuid("0000FFF0000010008000-00805F9B34FB".replace("-", "")))
+        assertEquals(null, Watch.parseUuid("not-a-uuid"))
+        assertEquals(0x05A5, Watch.parseCompanyId("0x5a5"))
+        assertEquals(null, Watch.parseCompanyId("12345"))
+        assertEquals(null, Watch.of(Watch.Kind.NAME_PREFIX, "x", "  "))
     }
 
     @Test fun pruneDropsUnwatched() {

@@ -37,6 +37,7 @@
         </activity>
 
         <activity android:name=".CompaniesActivity" android:label="Manufacturers" />
+        <activity android:name=".RulesActivity" android:label="Watch rules" />
 
         <receiver android:name=".ScanResultReceiver" android:exported="false" />
         <receiver android:name=".RotateReceiver" android:exported="false" />

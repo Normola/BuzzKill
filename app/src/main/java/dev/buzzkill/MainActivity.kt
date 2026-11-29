@@ -62,6 +62,10 @@ class MainActivity : Activity() {
             text = "Manufacturers"
             setOnClickListener { startActivity(Intent(this@MainActivity, CompaniesActivity::class.java)) }
         }
+        val rulesBtn = Button(this).apply {
+            text = "Watch rules"
+            setOnClickListener { startActivity(Intent(this@MainActivity, RulesActivity::class.java)) }
+        }
 
         enrolledAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1)
         scanAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1)
@@ -82,7 +86,10 @@ class MainActivity : Activity() {
                 addView(activeBtn, LinearLayout.LayoutParams(0, -2, 1f))
                 addView(budgetBtn, LinearLayout.LayoutParams(0, -2, 1f))
             })
-            addView(companiesBtn)
+            addView(LinearLayout(this@MainActivity).apply {
+                addView(companiesBtn, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(rulesBtn, LinearLayout.LayoutParams(0, -2, 1f))
+            })
             addView(TextView(this@MainActivity).apply { text = "Enrolled (long-press to remove)" })
             addView(enrolledList, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(scanBtn)
@@ -109,14 +116,14 @@ class MainActivity : Activity() {
         status.text = buildString {
             val plan = Ble.plan(store)
             val bg = store.backgroundWatches.size
-            append(if (store.monitoring) "Background: ${store.devices.size} device(s), $bg manufacturer(s)" else "Background: idle")
+            append(if (store.monitoring) "Background: ${store.devices.size} device(s), $bg watch(es)" else "Background: idle")
             append("  ·  RSSI floor ${store.rssiMin} dBm")
             append("\nFilters: ${plan.filterCount} of ${store.filterBudget} (${plan.deviceFilters} for devices)")
             if (plan.groups.size > 1) {
                 append("\nMakers rotate in ${plan.groups.size} groups, ${Ble.ROTATE_MS / 60_000} min each (on group ${plan.index + 1})")
             }
-            val ouiOnly = store.watches.size - bg
-            if (ouiOnly > 0) append("\n$ouiOnly OUI watch(es) need the active scan")
+            val activeOnly = store.watches.size - bg
+            if (activeOnly > 0) append("\n$activeOnly name-prefix rule(s) only work in the active scan")
             if (ActiveScanService.running) append("\nActive scan: all ${store.watches.size} watch(es), screen on only")
             if (!Ble.hardwareLost(this@MainActivity)) append("\nNo hardware lost-detection: out-of-range alerts are delayed")
             if (store.lastScanError != 0) {
@@ -139,7 +146,7 @@ class MainActivity : Activity() {
 
     private fun toggleActive() {
         if (ActiveScanService.running) ActiveScanService.stop(this)
-        else if (store.watches.isEmpty()) return toast("Set a manufacturer alert first")
+        else if (store.watches.isEmpty()) return toast("Set a manufacturer alert or add a watch rule first")
         else ActiveScanService.start(this)
         handler.postDelayed({ refresh() }, 300)
     }

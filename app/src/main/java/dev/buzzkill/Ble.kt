@@ -84,9 +84,14 @@ object Ble {
         }
     }
 
-    /** One filter per watched manufacturer: any manufacturer data with that company ID. */
+    /**
+     * One filter per watch: any manufacturer data with that company ID, or that
+     * advertised service UUID. Name prefixes can't be hardware filters (Android
+     * only matches whole names) and are left to the active scan.
+     */
     fun watchFilters(watches: List<Watch>): List<ScanFilter> = watches.mapNotNull { w ->
         w.companyId?.let { ScanFilter.Builder().setManufacturerData(it, byteArrayOf(), byteArrayOf()).build() }
+            ?: w.serviceUuid?.let { ScanFilter.Builder().setServiceUuid(ParcelUuid.fromString(it)).build() }
     }
 
     /** True when the chip can report FIRST_MATCH / MATCH_LOST itself. */
@@ -182,7 +187,7 @@ object Ble {
     fun describe(code: Int): String = when (code) {
         0 -> "OK"
         NO_ADAPTER -> "Bluetooth is off or unavailable"
-        NOTHING_TO_SCAN -> "Nothing to scan: enrol a device or set a Bluetooth SIG manufacturer alert"
+        NOTHING_TO_SCAN -> "Nothing to scan: enrol a device, set a manufacturer alert, or add a company ID / service UUID rule"
         ScanCallback.SCAN_FAILED_ALREADY_STARTED -> "Scan already started (1)"
         ScanCallback.SCAN_FAILED_APPLICATION_REGISTRATION_FAILED -> "Bluetooth stack refused the app (2); try toggling Bluetooth"
         ScanCallback.SCAN_FAILED_INTERNAL_ERROR -> "Internal Bluetooth error (3)"

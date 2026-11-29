@@ -148,8 +148,9 @@ class CompaniesActivity : Activity() {
         val sig = c.source == Company.Source.BLUETOOTH_SIG
         val alert = CheckBox(this).apply {
             text = if (sig) "Alert when a device from this maker is nearby"
-                else "Alert when nearby (active scan only: OUI can't be filtered in the background)"
-            isChecked = existing?.alert == true
+                else "No alerts for OUI entries (most BLE devices use random addresses); add a watch rule instead"
+            isEnabled = sig
+            isChecked = sig && existing?.alert == true
         }
         AlertDialog.Builder(this)
             .setTitle(if (existing == null) "Add to my list" else "Edit entry")

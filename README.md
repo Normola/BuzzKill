@@ -45,14 +45,30 @@ active scan, or both on the main screen.
   so per-address alerts would repeat for the same device.
 - Only arrivals alert; there is no "out of range" alert for manufacturers.
 - The RSSI floor applies, so only nearby devices count.
-- A device only counts if it puts manufacturer data in its advert (for SIG
-  entries) or uses a public address (for OUI entries). Many do; some
-  advertise only service UUIDs and won't be caught.
+- IEEE OUI entries never alert: most BLE devices use random addresses, so
+  the OUI says nothing. Use a watch rule instead.
+
+### Watch rules
+
+**Watch rules** (main screen) alert on what a device broadcasts, with your
+own label:
+
+| Rule | Matches | Background scan |
+|---|---|---|
+| Name prefix | start of the advertised local name (AD 0x08/0x09), any case | no, active scan only |
+| Service UUID | an advertised service UUID (AD 0x02–0x07); 16-bit short forms like `FFF0` are expanded | yes |
+| Company ID | Bluetooth SIG ID in manufacturer data (AD 0xFF) | yes |
+
+- Android's hardware filters match a whole device name, not a prefix, so name
+  rules only fire while the active scan runs.
+- A service UUID only matches if the device puts it in its advert. UUIDs that
+  only appear in the GATT table after connecting can't be seen by a scan.
+- Rules share the per-watch cooldown and RSSI floor with manufacturer alerts.
 
 ### Background scan: filter slots and rotation
 
-The background scan gets one hardware filter per watched Bluetooth SIG
-company ID. The Bluetooth chip has a fixed number of filter slots, which
+The background scan gets one hardware filter per company-ID or service-UUID
+watch. The Bluetooth chip has a fixed number of filter slots, which
 Android doesn't expose, so BuzzKill keeps a budget (default 16, the
 **Filter slots** button cycles it):
 
@@ -71,7 +87,7 @@ Android doesn't expose, so BuzzKill keeps a budget (default 16, the
   more battery.
 - Any other scan failure posts a "scan problem" notification and shows on the
   main screen, so a dead scan doesn't look like an empty room.
-- IEEE OUI watches can't be filtered in hardware and are skipped by the
+- Name-prefix rules can't be filtered in hardware and are skipped by the
   background scan.
 - On chips without hardware lost-detection, results are batched every 15 s
   when manufacturers are watched (if the chip supports batching), so busy
@@ -81,7 +97,7 @@ Android doesn't expose, so BuzzKill keeps a budget (default 16, the
 
 **Active scan** runs an unfiltered scan in a foreground service (with an
 ongoing notification and a Stop button). It sees every advert and matches all
-watches in code, so there is no slot limit and IEEE OUI watches work.
+watches in code, so there is no slot limit and name-prefix rules work.
 
 - It uses noticeably more battery than the background scan.
 - Android pauses unfiltered scans while the screen is off, and resumes them

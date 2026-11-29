@@ -78,17 +78,32 @@ class Store(context: Context) {
             prefs.edit().putString("inventory", arr.toString()).apply()
         }
 
-    /** Manufacturers that raise an alert when one of their devices comes into range. */
+    /**
+     * Everything that raises an alert: Bluetooth SIG entries in the manufacturer
+     * list with alerts on, plus the user's own [rules]. IEEE OUI entries never
+     * alert (most BLE devices use random addresses); use a rule instead.
+     */
     val watches: List<Watch>
-        get() = inventory.filter { it.alert }.mapNotNull { e ->
-            when (e.company.source) {
-                Company.Source.BLUETOOTH_SIG ->
-                    e.company.id.removePrefix("0x").toIntOrNull(16)?.let { Watch(e.company.name, companyId = it) }
-                Company.Source.IEEE_OUI -> Watch(e.company.name, oui = e.company.id)
+        get() = inventory.filter { it.alert && it.company.source == Company.Source.BLUETOOTH_SIG }.mapNotNull { e ->
+            Watch.parseCompanyId(e.company.id)?.let { Watch(e.company.name, companyId = it) }
+        } + rules
+
+    /** User-defined watch rules: name prefix, service UUID or company ID. */
+    var rules: List<Watch>
+        get() {
+            val arr = JSONArray(prefs.getString("rules", "[]"))
+            return (0 until arr.length()).mapNotNull { i ->
+                val o = arr.getJSONObject(i)
+                runCatching { Watch.of(Watch.Kind.valueOf(o.getString("kind")), o.getString("name"), o.getString("value")) }.getOrNull()
             }
         }
+        set(value) {
+            val arr = JSONArray()
+            value.forEach { w -> arr.put(JSONObject().put("kind", w.kind.name).put("name", w.name).put("value", w.value)) }
+            prefs.edit().putString("rules", arr.toString()).apply()
+        }
 
-    /** Watches the background scan can filter on in hardware (company IDs only). */
+    /** Watches the background scan can filter on in hardware (company IDs and service UUIDs). */
     val backgroundWatches: List<Watch> get() = watches.filter { it.background }
 
     /** Per-manufacturer last sighting, for [dev.buzzkill.core.MakerTracker]. */
