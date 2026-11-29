@@ -1,0 +1,4 @@
+<resources>
+    <!-- Follows the system light/dark setting: values-night/themes.xml holds the dark variant. -->
+    <style name="Theme.BuzzKill" parent="@android:style/Theme.Material.Light" />
+</resources>

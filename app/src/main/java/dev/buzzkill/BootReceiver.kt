@@ -8,6 +8,6 @@ import android.content.Intent
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val store = Store(ctx)
-        if (store.monitoring) Ble.start(ctx, store.devices)
+        if (store.monitoring) Ble.start(ctx, store)
     }
 }

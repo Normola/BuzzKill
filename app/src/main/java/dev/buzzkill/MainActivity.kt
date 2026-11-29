@@ -29,6 +29,7 @@ import dev.buzzkill.core.match
 /**
  * Two lists: enrolled lab devices, and a short foreground scan used to enrol
  * new ones. Enrolment is always a deliberate tap on a device in front of you.
+ * Manufacturer alerts are set up on the Manufacturers screen.
  */
 class MainActivity : Activity() {
     private lateinit var store: Store
@@ -39,6 +40,8 @@ class MainActivity : Activity() {
     private val seen = linkedMapOf<String, Advert>()
     private val handler = Handler(Looper.getMainLooper())
     private var companies: CompanyDirectory? = null
+    /** Watched company IDs, read once per foreground scan. */
+    private var watched: Set<Int> = emptySet()
 
     /** Maker shown next to a device, from the downloaded registries if present. */
     private fun maker(a: Advert) = companies?.makerOf(a)?.name?.let { "  · $it" } ?: ""
@@ -93,7 +96,7 @@ class MainActivity : Activity() {
         })
         toggle.text = if (store.monitoring) "Stop background monitoring" else "Start background monitoring"
         status.text = buildString {
-            append(if (store.monitoring) "Monitoring ${store.devices.size} device(s)" else "Idle")
+            append(if (store.monitoring) "Monitoring ${store.devices.size} device(s), ${store.watches.size} manufacturer(s)" else "Idle")
             append("  ·  RSSI floor ${store.rssiMin} dBm")
             if (!Ble.hardwareLost(this@MainActivity)) append("\nNo hardware lost-detection: out-of-range alerts are delayed")
         }
@@ -102,10 +105,10 @@ class MainActivity : Activity() {
     private fun toggleMonitoring() {
         if (store.monitoring) {
             Ble.stop(this); store.monitoring = false
-        } else if (Ble.start(this, store.devices)) {
+        } else if (Ble.start(this, store)) {
             store.monitoring = true
         } else {
-            toast("Could not start: enrol a device and check Bluetooth and permissions")
+            toast("Could not start: enrol a device or set a manufacturer alert, and check Bluetooth and permissions")
         }
         refresh()
     }
@@ -118,7 +121,8 @@ class MainActivity : Activity() {
             scanAdapter.addAll(seen.values.sortedByDescending { it.rssi }.also {
                 seen.clear(); it.forEach { a -> seen[a.address] = a }
             }.map { a ->
-                val tag = if (enrolled.match(a) != null) "  [enrolled]" else ""
+                val tag = (if (enrolled.match(a) != null) "  [enrolled]" else "") +
+                    (if (a.manufacturerIds.any { it in watched }) "  [watched maker]" else "")
                 "${a.address}  ${a.rssi} dBm  ${a.name ?: "(no name)"}${maker(a)}$tag"
             })
         }
@@ -129,6 +133,7 @@ class MainActivity : Activity() {
         val scanner = getSystemService(BluetoothManager::class.java).adapter?.bluetoothLeScanner
             ?: return toast("Bluetooth is off")
         seen.clear(); scanAdapter.clear()
+        watched = store.watches.map { it.companyId }.toSet()
         scanner.startScan(null, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), callback)
         handler.postDelayed({ scanner.stopScan(callback) }, 10_000)
     }
@@ -143,7 +148,7 @@ class MainActivity : Activity() {
                 val label = input.text.toString().trim()
                 if (label.isEmpty() || store.devices.any { it.label == label }) return@setPositiveButton toast("Label empty or taken")
                 store.devices = store.devices + Device(label, a.address, a.name, a.serviceUuids, a.manufacturerIds)
-                if (store.monitoring) Ble.start(this, store.devices)
+                Ble.restartIfMonitoring(this, store)
                 refresh()
             }
             .setNegativeButton("Cancel", null)
@@ -154,7 +159,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle("Remove ${d.label}?")
             .setPositiveButton("Remove") { _, _ ->
                 store.devices = store.devices - d
-                if (store.monitoring) { if (store.devices.isEmpty()) { Ble.stop(this); store.monitoring = false } else Ble.start(this, store.devices) }
+                Ble.restartIfMonitoring(this, store)
                 refresh()
             }
             .setNegativeButton("Cancel", null).show()

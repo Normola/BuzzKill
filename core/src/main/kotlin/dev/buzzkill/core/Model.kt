@@ -10,8 +10,8 @@ data class Advert(
 )
 
 /**
- * A lab device enrolled by hand from a scan of your own hardware.
- * BuzzKill ships with no vendor database: it recognises only what is enrolled.
+ * A lab device enrolled by hand from a scan of your own hardware. Watched
+ * manufacturers ([Watch]) are tracked separately.
  */
 data class Device(
     val label: String,

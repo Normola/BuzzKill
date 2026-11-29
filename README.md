@@ -1,11 +1,14 @@
 # BuzzKill
 
-Android app for a sandboxed BLE lab. It monitors Bluetooth Low Energy devices
-**you have enrolled from your own hardware**, using battery-cheap background
-scanning, and notifies you when an enrolled device starts or stops advertising.
+Android app that watches for Bluetooth Low Energy devices using battery-cheap
+background scanning. It alerts you when:
 
-BuzzKill ships with no vendor or device database. It recognises only devices
-that someone enrolled by tapping them in a foreground scan.
+- a device **you enrolled** (by tapping it in a foreground scan) starts or
+  stops advertising, or
+- any device from a **manufacturer you chose** from the Bluetooth SIG list
+  comes into range.
+
+The app theme follows the system light/dark setting.
 
 ## Manufacturers
 
@@ -17,12 +20,33 @@ phone on request and cached:
 - **IEEE OUI (MA-L)**: the first three bytes of a public MAC address. Most BLE
   devices use random addresses, so lookups skip locally administered ones.
 
-Search by name or ID, filter by registry, and tap a company to add it to the
-lab's own list with a note. The list can be exported as CSV. Scan results and
+Search by name or ID, filter by registry, and tap a company to add it to your
+own list with a note. The list can be exported as CSV. Scan results and
 enrolled devices show their maker when it can be resolved.
 
-The manufacturer list is for labelling only. It never matches or alerts on
-devices that have not been enrolled.
+### Manufacturer alerts
+
+In the add/edit dialog of a Bluetooth SIG entry, tick **Alert when a device
+from this maker is nearby** (marked 🔔 in the list), then start background
+monitoring on the main screen. The background scan gets one hardware filter
+per watched company ID, matched against the advert's manufacturer data.
+
+- Alerts are per manufacturer, not per device: "Nearby: Apple, Inc. device"
+  fires once, then stays quiet until no device from that maker has been seen
+  for 10 minutes. Phones and trackers rotate their address every few minutes,
+  so per-address alerts would repeat for the same device.
+- Only arrivals alert; there is no "out of range" alert for manufacturers.
+- The RSSI floor applies, so only nearby devices count.
+- IEEE OUI entries can't be watched: hardware scan filters can't match an
+  address prefix, and most BLE devices use random addresses anyway.
+- A device only counts if it puts manufacturer data in its advert. Many do
+  (Apple, Microsoft, Samsung, most trackers and wearables); some advertise
+  only service UUIDs and won't be caught.
+- Chips have a limited number of hardware filter slots (often 16–32 across
+  enrolled devices and watches). Past that, the scan may fail to start.
+- On chips without hardware lost-detection, results are batched every 15 s
+  when manufacturers are watched (if the chip supports batching), so busy
+  makers don't wake the app for every advert. Alerts can then lag up to 15 s.
 
 ## How background scanning stays cheap
 

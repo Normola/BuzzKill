@@ -1,14 +1,16 @@
 package dev.buzzkill.core
 
 /**
- * Public company registries, used only to show who made a device.
+ * Public company registries, used to show who made a device and to pick
+ * manufacturers to watch (see [Watch]).
  *
  * - Bluetooth SIG company identifiers: the 16-bit ID at the start of BLE
  *   manufacturer-specific data.
  * - IEEE OUI (MA-L): the first three bytes of a public MAC address. Most BLE
  *   devices use random addresses, so this often says nothing.
  *
- * Neither list feeds detection: alerts only ever come from enrolled devices.
+ * Only Bluetooth SIG IDs can be watched: Android's hardware scan filters can
+ * match manufacturer data but not an address prefix.
  */
 data class Company(val source: Source, val id: String, val name: String) {
     enum class Source { BLUETOOTH_SIG, IEEE_OUI }

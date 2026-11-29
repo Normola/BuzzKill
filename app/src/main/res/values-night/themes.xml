@@ -1,0 +1,3 @@
+<resources>
+    <style name="Theme.BuzzKill" parent="@android:style/Theme.Material" />
+</resources>

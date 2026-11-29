@@ -3,6 +3,7 @@ package dev.buzzkill
 import android.content.Context
 import dev.buzzkill.core.Company
 import dev.buzzkill.core.Device
+import dev.buzzkill.core.Watch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -51,9 +52,9 @@ class Store(context: Context) {
         set(v) = prefs.edit().putString("lastSeen", JSONObject(v as Map<*, *>).toString()).apply()
 
     /**
-     * The lab's own manufacturer list: companies picked from the public
-     * registries, with notes. Display and labelling only; never used to match
-     * or alert on devices that are not enrolled.
+     * The user's own manufacturer list: companies picked from the public
+     * registries, with notes. Bluetooth SIG entries with [InventoryEntry.alert]
+     * set become [watches].
      */
     var inventory: List<InventoryEntry>
         get() {
@@ -63,6 +64,7 @@ class Store(context: Context) {
                 InventoryEntry(
                     Company(Company.Source.valueOf(o.getString("source")), o.getString("id"), o.getString("name")),
                     o.optString("note"),
+                    o.optBoolean("alert"),
                 )
             }
         }
@@ -70,12 +72,26 @@ class Store(context: Context) {
             val arr = JSONArray()
             value.forEach { e ->
                 arr.put(JSONObject().put("source", e.company.source.name).put("id", e.company.id)
-                    .put("name", e.company.name).put("note", e.note))
+                    .put("name", e.company.name).put("note", e.note).put("alert", e.alert))
             }
             prefs.edit().putString("inventory", arr.toString()).apply()
         }
 
+    /** Manufacturers that raise an alert when one of their devices comes into range. */
+    val watches: List<Watch>
+        get() = inventory.filter { it.alert && it.company.source == Company.Source.BLUETOOTH_SIG }
+            .mapNotNull { e -> e.company.id.removePrefix("0x").toIntOrNull(16)?.let { Watch(it, e.company.name) } }
+
+    /** Per-manufacturer last sighting, for [dev.buzzkill.core.MakerTracker]. */
+    var makerSeen: MutableMap<String, Long>
+        get() {
+            val o = JSONObject(prefs.getString("makerSeen", "{}"))
+            return o.keys().asSequence().associateWith { o.getLong(it) }.toMutableMap()
+        }
+        set(v) = prefs.edit().putString("makerSeen", JSONObject(v as Map<*, *>).toString()).apply()
+
     private fun JSONArray.strings() = (0 until length()).map(::getString)
 }
 
-data class InventoryEntry(val company: Company, val note: String = "")
+/** [alert] applies to Bluetooth SIG entries only; see [Store.watches]. */
+data class InventoryEntry(val company: Company, val note: String = "", val alert: Boolean = false)

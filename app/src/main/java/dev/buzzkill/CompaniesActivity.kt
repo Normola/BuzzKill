@@ -8,6 +8,7 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
@@ -17,9 +18,10 @@ import dev.buzzkill.core.Company
 import dev.buzzkill.core.CompanyDirectory
 
 /**
- * Browse the Bluetooth SIG and IEEE OUI registries and build the lab's own
+ * Browse the Bluetooth SIG and IEEE OUI registries and build your own
  * manufacturer list. Tap a registry entry to add it; in "My list", tap to edit
- * the note and long-press to remove.
+ * the note or alert setting and long-press to remove. Bluetooth SIG entries
+ * with "Alert when nearby" set are watched by the background scan.
  */
 class CompaniesActivity : Activity() {
     private lateinit var store: Store
@@ -94,6 +96,7 @@ class CompaniesActivity : Activity() {
         val inv = store.inventory
         val inMine = inv.map { it.company.source to it.company.id }.toSet()
         val notes = inv.associate { (it.company.source to it.company.id) to it.note }
+        val alerting = inv.filter { it.alert }.map { it.company.source to it.company.id }.toSet()
         val q = query.text.toString().trim().lowercase()
 
         rows = if (mine) {
@@ -110,11 +113,12 @@ class CompaniesActivity : Activity() {
         adapter.addAll(rows.map { c ->
             val key = c.source to c.id
             val star = if (!mine && key in inMine) "★ " else ""
+            val bell = if (key in alerting) "🔔 " else ""
             val note = notes[key]?.takeIf { it.isNotBlank() }?.let { "\n   $it" } ?: ""
-            "$star${c.name}\n   ${label(c.source)} ${c.id}$note"
+            "$star$bell${c.name}\n   ${label(c.source)} ${c.id}$note"
         })
 
-        modeBtn.text = if (mine) "Showing: my list (${inv.size})" else "Showing: registries"
+        modeBtn.text = if (mine) "Showing: my list (${inv.size}, ${store.watches.size} alerting)" else "Showing: registries"
         sourceBtn.text = "Source: " + (source?.let(::label) ?: "all")
         info.text = buildString {
             append(CompanyRepo.summary(this@CompaniesActivity))
@@ -137,13 +141,25 @@ class CompaniesActivity : Activity() {
     private fun editEntry(c: Company) {
         val existing = store.inventory.firstOrNull { it.company.source == c.source && it.company.id == c.id }
         val input = EditText(this).apply { hint = "Note, e.g. 2 units on bench B"; setText(existing?.note.orEmpty()) }
+        val sig = c.source == Company.Source.BLUETOOTH_SIG
+        val alert = CheckBox(this).apply {
+            text = if (sig) "Alert when a device from this maker is nearby" else "Alerts need a Bluetooth SIG ID (OUI can't be filtered in the background)"
+            isEnabled = sig
+            isChecked = sig && existing?.alert == true
+        }
         AlertDialog.Builder(this)
-            .setTitle(if (existing == null) "Add to my list" else "Edit note")
+            .setTitle(if (existing == null) "Add to my list" else "Edit entry")
             .setMessage("${c.name}\n${label(c.source)} ${c.id}")
-            .setView(input)
+            .setView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(48, 0, 48, 0)
+                addView(input); addView(alert)
+            })
             .setPositiveButton("Save") { _, _ ->
                 val others = store.inventory.filterNot { it.company.source == c.source && it.company.id == c.id }
-                store.inventory = others + InventoryEntry(c, input.text.toString().trim())
+                store.inventory = others + InventoryEntry(c, input.text.toString().trim(), alert.isChecked)
+                if (store.monitoring) Ble.restartIfMonitoring(this, store)
+                else if (alert.isChecked) toast("Start background monitoring on the main screen to get alerts")
                 render()
             }
             .setNegativeButton("Cancel", null)
@@ -155,6 +171,7 @@ class CompaniesActivity : Activity() {
         AlertDialog.Builder(this).setTitle("Remove ${c.name} from my list?")
             .setPositiveButton("Remove") { _, _ ->
                 store.inventory = store.inventory.filterNot { it.company.source == c.source && it.company.id == c.id }
+                Ble.restartIfMonitoring(this, store)
                 render()
             }
             .setNegativeButton("Cancel", null).show()
@@ -164,8 +181,8 @@ class CompaniesActivity : Activity() {
         val inv = store.inventory
         if (inv.isEmpty()) return toast("Your list is empty")
         fun q(s: String) = "\"" + s.replace("\"", "\"\"") + "\""
-        val csv = "source,id,name,note\n" + inv.joinToString("\n") { e ->
-            listOf(e.company.source.name, e.company.id, e.company.name, e.note).joinToString(",", transform = ::q)
+        val csv = "source,id,name,note,alert\n" + inv.joinToString("\n") { e ->
+            listOf(e.company.source.name, e.company.id, e.company.name, e.note, e.alert.toString()).joinToString(",", transform = ::q)
         }
         startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
             type = "text/csv"

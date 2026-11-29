@@ -26,6 +26,12 @@ object Notifications {
         val (title, text) = when (event) {
             is Event.Detected -> "Detected: ${event.label}" to "${event.address}  RSSI ${event.rssi} dBm"
             is Event.Lost -> "Out of range: ${event.label}" to "No longer advertising nearby"
+            is Event.MakerNearby -> "Nearby: ${event.label} device" to
+                "Company ID 0x%04X  ·  %s  RSSI %d dBm".format(event.companyId, event.address, event.rssi)
+        }
+        val id = when (event) {
+            is Event.MakerNearby -> "maker:${event.companyId}".hashCode()
+            else -> event.label.hashCode()
         }
         val n = NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
@@ -33,6 +39,6 @@ object Notifications {
             .setContentText(text)
             .setAutoCancel(true)
             .build()
-        NotificationManagerCompat.from(ctx).notify(event.label.hashCode(), n)
+        NotificationManagerCompat.from(ctx).notify(id, n)
     }
 }
