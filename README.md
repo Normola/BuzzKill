@@ -7,6 +7,23 @@ scanning, and notifies you when an enrolled device starts or stops advertising.
 BuzzKill ships with no vendor or device database. It recognises only devices
 that someone enrolled by tapping them in a foreground scan.
 
+## Manufacturers
+
+The **Manufacturers** screen browses two public registries, downloaded by the
+phone on request and cached:
+
+- **Bluetooth SIG company identifiers**: the ID at the start of BLE
+  manufacturer data. This is the useful one for BLE.
+- **IEEE OUI (MA-L)**: the first three bytes of a public MAC address. Most BLE
+  devices use random addresses, so lookups skip locally administered ones.
+
+Search by name or ID, filter by registry, and tap a company to add it to the
+lab's own list with a note. The list can be exported as CSV. Scan results and
+enrolled devices show their maker when it can be resolved.
+
+The manufacturer list is for labelling only. It never matches or alerts on
+devices that have not been enrolled.
+
 ## How background scanning stays cheap
 
 - `BluetoothLeScanner.startScan(filters, settings, PendingIntent)` hands the

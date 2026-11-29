@@ -8,6 +8,7 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -21,6 +22,7 @@ import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
 import dev.buzzkill.core.Advert
+import dev.buzzkill.core.CompanyDirectory
 import dev.buzzkill.core.Device
 import dev.buzzkill.core.match
 
@@ -36,6 +38,10 @@ class MainActivity : Activity() {
     private lateinit var scanAdapter: ArrayAdapter<String>
     private val seen = linkedMapOf<String, Advert>()
     private val handler = Handler(Looper.getMainLooper())
+    private var companies: CompanyDirectory? = null
+
+    /** Maker shown next to a device, from the downloaded registries if present. */
+    private fun maker(a: Advert) = companies?.makerOf(a)?.name?.let { "  · $it" } ?: ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,6 +51,10 @@ class MainActivity : Activity() {
         status = TextView(this).apply { setPadding(0, 0, 0, 24) }
         toggle = Button(this).apply { setOnClickListener { toggleMonitoring() } }
         val scanBtn = Button(this).apply { text = "Scan 10 s to enrol"; setOnClickListener { foregroundScan() } }
+        val companiesBtn = Button(this).apply {
+            text = "Manufacturers"
+            setOnClickListener { startActivity(Intent(this@MainActivity, CompaniesActivity::class.java)) }
+        }
 
         enrolledAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1)
         scanAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1)
@@ -60,7 +70,7 @@ class MainActivity : Activity() {
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 32, 32, 32)
-            addView(status); addView(toggle)
+            addView(status); addView(toggle); addView(companiesBtn)
             addView(TextView(this@MainActivity).apply { text = "Enrolled (long-press to remove)" })
             addView(enrolledList, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(scanBtn)
@@ -71,9 +81,16 @@ class MainActivity : Activity() {
         refresh()
     }
 
+    override fun onResume() {
+        super.onResume()
+        CompanyRepo.load(this) { companies = it; refresh() }
+    }
+
     private fun refresh() {
         enrolledAdapter.clear()
-        enrolledAdapter.addAll(store.devices.map { "${it.label}  ${it.address}  ${it.name ?: ""}" })
+        enrolledAdapter.addAll(store.devices.map { d ->
+            "${d.label}  ${d.address}  ${d.name ?: ""}" + maker(Advert(d.address, d.name, 0, d.serviceUuids, d.manufacturerIds))
+        })
         toggle.text = if (store.monitoring) "Stop background monitoring" else "Start background monitoring"
         status.text = buildString {
             append(if (store.monitoring) "Monitoring ${store.devices.size} device(s)" else "Idle")
@@ -102,7 +119,7 @@ class MainActivity : Activity() {
                 seen.clear(); it.forEach { a -> seen[a.address] = a }
             }.map { a ->
                 val tag = if (enrolled.match(a) != null) "  [enrolled]" else ""
-                "${a.address}  ${a.rssi} dBm  ${a.name ?: "(no name)"}$tag"
+                "${a.address}  ${a.rssi} dBm  ${a.name ?: "(no name)"}${maker(a)}$tag"
             })
         }
     }
@@ -120,7 +137,7 @@ class MainActivity : Activity() {
         val input = EditText(this).apply { hint = "Label, e.g. lab-01" }
         AlertDialog.Builder(this)
             .setTitle("Enrol ${a.address}?")
-            .setMessage("Name: ${a.name}\nUUIDs: ${a.serviceUuids}\nMfr IDs: ${a.manufacturerIds}")
+            .setMessage("Name: ${a.name}\nMaker: ${companies?.makerOf(a)?.name ?: "unknown"}\nUUIDs: ${a.serviceUuids}\nMfr IDs: ${a.manufacturerIds}")
             .setView(input)
             .setPositiveButton("Enrol") { _, _ ->
                 val label = input.text.toString().trim()

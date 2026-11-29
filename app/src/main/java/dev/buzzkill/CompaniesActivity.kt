@@ -1,0 +1,183 @@
+package dev.buzzkill
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.TextView
+import android.widget.Toast
+import dev.buzzkill.core.Company
+import dev.buzzkill.core.CompanyDirectory
+
+/**
+ * Browse the Bluetooth SIG and IEEE OUI registries and build the lab's own
+ * manufacturer list. Tap a registry entry to add it; in "My list", tap to edit
+ * the note and long-press to remove.
+ */
+class CompaniesActivity : Activity() {
+    private lateinit var store: Store
+    private lateinit var info: TextView
+    private lateinit var query: EditText
+    private lateinit var sourceBtn: Button
+    private lateinit var modeBtn: Button
+    private lateinit var adapter: ArrayAdapter<String>
+    private var directory: CompanyDirectory? = null
+    private var source: Company.Source? = null
+    private var mine = false
+    private var rows: List<Company> = emptyList()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        store = Store(this)
+        info = TextView(this)
+        query = EditText(this).apply {
+            hint = "Search name or ID (e.g. 0x004C, 00:1A:7D)"
+            addTextChangedListener(object : TextWatcher {
+                override fun afterTextChanged(s: Editable?) = render()
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            })
+        }
+        sourceBtn = Button(this).apply { setOnClickListener { cycleSource() } }
+        modeBtn = Button(this).apply { setOnClickListener { mine = !mine; render() } }
+        val refreshBtn = Button(this).apply { text = "Download / refresh lists"; setOnClickListener { refresh() } }
+        val exportBtn = Button(this).apply { text = "Export my list (CSV)"; setOnClickListener { export() } }
+
+        adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1)
+        val list = ListView(this).apply {
+            adapter = this@CompaniesActivity.adapter
+            setOnItemClickListener { _, _, pos, _ -> rows.getOrNull(pos)?.let(::editEntry) }
+            setOnItemLongClickListener { _, _, pos, _ -> rows.getOrNull(pos)?.let(::confirmRemove); true }
+        }
+
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 32, 32, 32)
+            addView(info)
+            addView(LinearLayout(this@CompaniesActivity).apply {
+                addView(refreshBtn, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(exportBtn, LinearLayout.LayoutParams(0, -2, 1f))
+            })
+            addView(LinearLayout(this@CompaniesActivity).apply {
+                addView(modeBtn, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(sourceBtn, LinearLayout.LayoutParams(0, -2, 1f))
+            })
+            addView(query)
+            addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
+        })
+
+        CompanyRepo.load(this) { dir ->
+            directory = dir
+            if (dir == null) mine = true
+            render()
+        }
+        render()
+    }
+
+    private fun cycleSource() {
+        source = when (source) {
+            null -> Company.Source.BLUETOOTH_SIG
+            Company.Source.BLUETOOTH_SIG -> Company.Source.IEEE_OUI
+            Company.Source.IEEE_OUI -> null
+        }
+        render()
+    }
+
+    private fun render() {
+        val inv = store.inventory
+        val inMine = inv.map { it.company.source to it.company.id }.toSet()
+        val notes = inv.associate { (it.company.source to it.company.id) to it.note }
+        val q = query.text.toString().trim().lowercase()
+
+        rows = if (mine) {
+            inv.map { it.company }.filter { c ->
+                (source == null || c.source == source) &&
+                    (q.isEmpty() || c.name.lowercase().contains(q) || c.id.lowercase().contains(q) ||
+                        notes[c.source to c.id].orEmpty().lowercase().contains(q))
+            }
+        } else {
+            directory?.search(q, source) ?: emptyList()
+        }
+
+        adapter.clear()
+        adapter.addAll(rows.map { c ->
+            val key = c.source to c.id
+            val star = if (!mine && key in inMine) "★ " else ""
+            val note = notes[key]?.takeIf { it.isNotBlank() }?.let { "\n   $it" } ?: ""
+            "$star${c.name}\n   ${label(c.source)} ${c.id}$note"
+        })
+
+        modeBtn.text = if (mine) "Showing: my list (${inv.size})" else "Showing: registries"
+        sourceBtn.text = "Source: " + (source?.let(::label) ?: "all")
+        info.text = buildString {
+            append(CompanyRepo.summary(this@CompaniesActivity))
+            if (!mine) {
+                append("\n${directory?.all?.size ?: 0} companies")
+                if (rows.size >= 200) append(", showing first 200 matches")
+            }
+        }
+    }
+
+    private fun refresh() {
+        info.text = "Downloading…"
+        CompanyRepo.refresh(this) { dir, errors ->
+            directory = dir
+            if (errors.isNotEmpty()) toast("Some downloads failed:\n" + errors.joinToString("\n"))
+            render()
+        }
+    }
+
+    private fun editEntry(c: Company) {
+        val existing = store.inventory.firstOrNull { it.company.source == c.source && it.company.id == c.id }
+        val input = EditText(this).apply { hint = "Note, e.g. 2 units on bench B"; setText(existing?.note.orEmpty()) }
+        AlertDialog.Builder(this)
+            .setTitle(if (existing == null) "Add to my list" else "Edit note")
+            .setMessage("${c.name}\n${label(c.source)} ${c.id}")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val others = store.inventory.filterNot { it.company.source == c.source && it.company.id == c.id }
+                store.inventory = others + InventoryEntry(c, input.text.toString().trim())
+                render()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun confirmRemove(c: Company) {
+        if (store.inventory.none { it.company.source == c.source && it.company.id == c.id }) return
+        AlertDialog.Builder(this).setTitle("Remove ${c.name} from my list?")
+            .setPositiveButton("Remove") { _, _ ->
+                store.inventory = store.inventory.filterNot { it.company.source == c.source && it.company.id == c.id }
+                render()
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun export() {
+        val inv = store.inventory
+        if (inv.isEmpty()) return toast("Your list is empty")
+        fun q(s: String) = "\"" + s.replace("\"", "\"\"") + "\""
+        val csv = "source,id,name,note\n" + inv.joinToString("\n") { e ->
+            listOf(e.company.source.name, e.company.id, e.company.name, e.note).joinToString(",", transform = ::q)
+        }
+        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+            type = "text/csv"
+            putExtra(Intent.EXTRA_SUBJECT, "BuzzKill manufacturer list")
+            putExtra(Intent.EXTRA_TEXT, csv)
+        }, "Export list"))
+    }
+
+    private fun label(s: Company.Source) = when (s) {
+        Company.Source.BLUETOOTH_SIG -> "BT SIG"
+        Company.Source.IEEE_OUI -> "OUI"
+    }
+
+    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+}

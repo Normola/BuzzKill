@@ -1,6 +1,7 @@
 package dev.buzzkill
 
 import android.content.Context
+import dev.buzzkill.core.Company
 import dev.buzzkill.core.Device
 import org.json.JSONArray
 import org.json.JSONObject
@@ -49,5 +50,32 @@ class Store(context: Context) {
         }
         set(v) = prefs.edit().putString("lastSeen", JSONObject(v as Map<*, *>).toString()).apply()
 
+    /**
+     * The lab's own manufacturer list: companies picked from the public
+     * registries, with notes. Display and labelling only; never used to match
+     * or alert on devices that are not enrolled.
+     */
+    var inventory: List<InventoryEntry>
+        get() {
+            val arr = JSONArray(prefs.getString("inventory", "[]"))
+            return (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                InventoryEntry(
+                    Company(Company.Source.valueOf(o.getString("source")), o.getString("id"), o.getString("name")),
+                    o.optString("note"),
+                )
+            }
+        }
+        set(value) {
+            val arr = JSONArray()
+            value.forEach { e ->
+                arr.put(JSONObject().put("source", e.company.source.name).put("id", e.company.id)
+                    .put("name", e.company.name).put("note", e.note))
+            }
+            prefs.edit().putString("inventory", arr.toString()).apply()
+        }
+
     private fun JSONArray.strings() = (0 until length()).map(::getString)
 }
+
+data class InventoryEntry(val company: Company, val note: String = "")
