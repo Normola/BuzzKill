@@ -1,4 +1,8 @@
 <resources>
-    <!-- Follows the system light/dark setting: values-night/themes.xml holds the dark variant. -->
-    <style name="Theme.BuzzKill" parent="@android:style/Theme.Material.Light" />
+    <!-- Follows the system light/dark setting: values-night/themes.xml holds the dark variant.
+         Android 15 forces edge-to-edge for targetSdk 35, which puts content under the
+         platform action bar; opt out until the layouts handle window insets. -->
+    <style name="Theme.BuzzKill" parent="@android:style/Theme.Material.Light">
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
 </resources>

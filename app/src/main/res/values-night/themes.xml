@@ -1,3 +1,5 @@
 <resources>
-    <style name="Theme.BuzzKill" parent="@android:style/Theme.Material" />
+    <style name="Theme.BuzzKill" parent="@android:style/Theme.Material">
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
 </resources>
