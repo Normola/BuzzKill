@@ -104,3 +104,31 @@ class FilterPlanTest {
         assertEquals(null, FilterPlan.shrink(4, deviceFilters = 3))
     }
 }
+
+class InventoryCsvTest {
+    private val apple = InventoryEntry(Company(Company.Source.BLUETOOTH_SIG, "0x004C", "Apple, Inc."), "has \"quotes\",\nand a newline", true)
+    private val acme = InventoryEntry(Company(Company.Source.IEEE_OUI, "00:1A:7D", "Acme"))
+
+    @Test fun roundTrips() {
+        val r = InventoryCsv.parse(InventoryCsv.format(listOf(apple, acme)))
+        assertEquals(listOf(apple, acme), r.entries)
+        assertEquals(emptyList(), r.skipped)
+    }
+
+    @Test fun acceptsHandEditedFiles() {
+        val csv = "id,source,Name\r\n4c,sig,\r\n001a7d,OUI,Acme\r\nzz,SIG,x\r\n1,MARS,x\r\n"
+        val r = InventoryCsv.parse(csv) { _, id -> if (id == "0x004C") "Apple, Inc." else null }
+        assertEquals(listOf(apple.copy(note = "", alert = false), acme), r.entries)
+        assertEquals(2, r.skipped.size)
+    }
+
+    @Test fun oldExportsWithoutAlertColumnStillImport() {
+        val r = InventoryCsv.parse("\"source\",\"id\",\"name\",\"note\"\n\"IEEE_OUI\",\"00:1a:7d\",\"Acme\",\"\"")
+        assertEquals(listOf(acme), r.entries)
+    }
+
+    @Test fun mergeReplacesSameKeyKeepsOthers() {
+        val updated = apple.copy(note = "new")
+        assertEquals(listOf(acme, updated), InventoryCsv.merge(listOf(apple, acme), listOf(updated)))
+    }
+}

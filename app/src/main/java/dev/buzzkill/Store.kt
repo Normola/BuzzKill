@@ -3,6 +3,7 @@ package dev.buzzkill
 import android.content.Context
 import dev.buzzkill.core.Company
 import dev.buzzkill.core.Device
+import dev.buzzkill.core.InventoryEntry
 import dev.buzzkill.core.Watch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -132,5 +133,4 @@ class Store(context: Context) {
     private fun JSONArray.strings() = (0 until length()).map(::getString)
 }
 
-/** [alert]: watch this maker; IEEE OUI entries alert from the active scan only. See [Store.watches]. */
-data class InventoryEntry(val company: Company, val note: String = "", val alert: Boolean = false)
+

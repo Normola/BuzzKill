@@ -16,6 +16,8 @@ import android.widget.TextView
 import android.widget.Toast
 import dev.buzzkill.core.Company
 import dev.buzzkill.core.CompanyDirectory
+import dev.buzzkill.core.InventoryCsv
+import dev.buzzkill.core.InventoryEntry
 
 /**
  * Browse the Bluetooth SIG and IEEE OUI registries and build your own
@@ -49,8 +51,9 @@ class CompaniesActivity : Activity() {
         }
         sourceBtn = Button(this).apply { setOnClickListener { cycleSource() } }
         modeBtn = Button(this).apply { setOnClickListener { mine = !mine; render() } }
-        val refreshBtn = Button(this).apply { text = "Download / refresh lists"; setOnClickListener { refresh() } }
-        val exportBtn = Button(this).apply { text = "Export my list (CSV)"; setOnClickListener { export() } }
+        val refreshBtn = Button(this).apply { text = "Download lists"; setOnClickListener { refresh() } }
+        val exportBtn = Button(this).apply { text = "Export CSV"; setOnClickListener { export() } }
+        val importBtn = Button(this).apply { text = "Import CSV"; setOnClickListener { pickImport() } }
 
         adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1)
         val list = ListView(this).apply {
@@ -66,6 +69,7 @@ class CompaniesActivity : Activity() {
             addView(LinearLayout(this@CompaniesActivity).apply {
                 addView(refreshBtn, LinearLayout.LayoutParams(0, -2, 1f))
                 addView(exportBtn, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(importBtn, LinearLayout.LayoutParams(0, -2, 1f))
             })
             addView(LinearLayout(this@CompaniesActivity).apply {
                 addView(modeBtn, LinearLayout.LayoutParams(0, -2, 1f))
@@ -182,15 +186,66 @@ class CompaniesActivity : Activity() {
     private fun export() {
         val inv = store.inventory
         if (inv.isEmpty()) return toast("Your list is empty")
-        fun q(s: String) = "\"" + s.replace("\"", "\"\"") + "\""
-        val csv = "source,id,name,note,alert\n" + inv.joinToString("\n") { e ->
-            listOf(e.company.source.name, e.company.id, e.company.name, e.note, e.alert.toString()).joinToString(",", transform = ::q)
-        }
+        val csv = InventoryCsv.format(inv)
         startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
             type = "text/csv"
             putExtra(Intent.EXTRA_SUBJECT, "BuzzKill manufacturer list")
             putExtra(Intent.EXTRA_TEXT, csv)
         }, "Export list"))
+    }
+
+    private fun pickImport() {
+        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            // CSV files turn up under several types depending on the app that saved them.
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/csv", "application/vnd.ms-excel"))
+        }
+        try { startActivityForResult(pick, REQ_IMPORT) } catch (e: Exception) { toast("No file picker available") }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_IMPORT || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        val text = try {
+            contentResolver.openInputStream(uri)?.use { it.readBytes() }?.takeIf { it.size <= MAX_IMPORT_BYTES }?.toString(Charsets.UTF_8)
+        } catch (e: Exception) { null } ?: return toast("Couldn't read that file (or it's over 1 MB)")
+        confirmImport(text)
+    }
+
+    private fun confirmImport(text: String) {
+        val dir = directory
+        val result = InventoryCsv.parse(text) { source, id ->
+            when (source) {
+                Company.Source.BLUETOOTH_SIG -> dir?.bySigId(id.removePrefix("0x").toInt(16))?.name
+                Company.Source.IEEE_OUI -> dir?.byAddress("$id:00:00:00")?.name
+            }
+        }
+        if (result.entries.isEmpty()) {
+            return toast("Nothing to import" + result.skipped.take(3).joinToString("") { "\n$it" })
+        }
+        val existing = store.inventory.map { it.key }.toSet()
+        val updated = result.entries.count { it.key in existing }
+        val alerts = result.entries.count { it.alert }
+        val msg = buildString {
+            append("${result.entries.size} entries: ${result.entries.size - updated} new, $updated replacing existing ones")
+            append("\n$alerts with alerts on")
+            if (result.skipped.isNotEmpty()) {
+                append("\n\nSkipped ${result.skipped.size}:\n")
+                append(result.skipped.take(5).joinToString("\n"))
+                if (result.skipped.size > 5) append("\n…")
+            }
+        }
+        AlertDialog.Builder(this).setTitle("Import manufacturer list?").setMessage(msg)
+            .setPositiveButton("Import") { _, _ ->
+                store.inventory = InventoryCsv.merge(store.inventory, result.entries)
+                Ble.restartIfMonitoring(this, store)
+                ActiveScanService.reloadIfRunning(this)
+                mine = true
+                render()
+            }
+            .setNegativeButton("Cancel", null).show()
     }
 
     private fun label(s: Company.Source) = when (s) {
@@ -199,4 +254,9 @@ class CompaniesActivity : Activity() {
     }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+
+    companion object {
+        private const val REQ_IMPORT = 1
+        private const val MAX_IMPORT_BYTES = 1_000_000
+    }
 }

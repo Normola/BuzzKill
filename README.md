@@ -24,6 +24,15 @@ Search by name or ID, filter by registry, and tap a company to add it to your
 own list with a note. The list can be exported as CSV. Scan results and
 enrolled devices show their maker when it can be resolved.
 
+**Import CSV** loads a list back, e.g. one exported from another phone or
+edited in a spreadsheet. Columns are matched by header (`source`, `id`,
+`name`, `note`, `alert`) in any order; `alert` is optional (`true`/`yes`/`1`),
+and a blank `name` is filled from the downloaded registries. Sources can be
+`BLUETOOTH_SIG`/`SIG` or `IEEE_OUI`/`OUI`, and IDs like `4C`, `0x004c` or
+`00-1a-7d`. You get a preview (new, replaced, skipped rows) before anything
+changes. Imported rows replace entries with the same source and ID; the rest
+of your list is kept.
+
 ### Manufacturer alerts
 
 In the add/edit dialog of an entry, tick **Alert when a device from this maker
